@@ -35,6 +35,48 @@ fn main() {
         "rustle.gresource",
     );
     compile_schemas(&repo_data, &out_dir.join("schemas"));
+    emit_git_info();
+}
+
+fn git(args: &[&str]) -> Option<String> {
+    let out = Command::new("git").args(args).output().ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// The commit this binary is built from (`RUSTLE_GIT_SHA`) and the checkout
+/// it came from (`RUSTLE_SOURCE_DIR`), for the update check. Both empty when
+/// built outside git. Reruns when HEAD moves, so a pull rebuilds with the new
+/// SHA even if no source file changed.
+fn emit_git_info() {
+    let sha = git(&["rev-parse", "HEAD"]).unwrap_or_default();
+    let top = git(&["rev-parse", "--show-toplevel"]).unwrap_or_default();
+    println!("cargo:rustc-env=RUSTLE_GIT_SHA={sha}");
+    println!("cargo:rustc-env=RUSTLE_SOURCE_DIR={top}");
+
+    let Some(git_dir) = git(&["rev-parse", "--absolute-git-dir"]).map(PathBuf::from) else {
+        return;
+    };
+    let head = git_dir.join("HEAD");
+    println!("cargo:rerun-if-changed={}", head.display());
+    if let Some(reference) = fs::read_to_string(&head)
+        .ok()
+        .and_then(|c| c.trim().strip_prefix("ref:").map(|r| r.trim().to_string()))
+    {
+        // In a worktree the branch ref lives in the common git dir.
+        rerun_if_exists(git(&["rev-parse", "--git-path", &reference]));
+    }
+    rerun_if_exists(git(&["rev-parse", "--git-path", "packed-refs"]));
+}
+
+/// Cargo reruns on every build for a path that doesn't exist; a branch ref
+/// may only be in packed-refs.
+fn rerun_if_exists(path: Option<String>) {
+    if let Some(path) = path.filter(|p| Path::new(p).exists()) {
+        println!("cargo:rerun-if-changed={path}");
+    }
 }
 
 fn compile_blueprints(source_dir: &Path, target_dir: &Path) {

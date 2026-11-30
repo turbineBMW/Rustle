@@ -7,3 +7,4 @@ pub mod online_accounts;
 pub mod preferences;
 pub mod rules;
 pub mod signature;
+pub mod update;

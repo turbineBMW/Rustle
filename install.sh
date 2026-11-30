@@ -42,6 +42,17 @@ else
   need pkg-config pkgconf pkg-config pkgconf-pkg-config
 fi
 
+# Run from Rustle's update dialog there's no terminal to type a sudo password
+# into, but an askpass dialog can take it.
+if [ -n "$missing" ] && [ ! -t 0 ] && [ -n "${SUDO_ASKPASS:-}" ]; then
+  reason="Install the packages Rustle needs to build:$missing"
+  case $distro in
+    arch) ASKPASS_REASON="$reason" sudo -A pacman -S --needed --noconfirm $missing && missing="" ;;
+    debian) ASKPASS_REASON="$reason" sudo -A apt-get install -y $missing && missing="" ;;
+    fedora) ASKPASS_REASON="$reason" sudo -A dnf install -y $missing && missing="" ;;
+  esac
+fi
+
 if [ -n "$missing" ]; then
   echo "Rustle can't be built; missing:$what" >&2
   echo "Install them with:" >&2

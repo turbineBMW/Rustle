@@ -18,6 +18,7 @@ mod objects;
 mod omarchy;
 mod settings;
 mod sound;
+mod update;
 mod widgets;
 mod window;
 mod workers;
@@ -40,7 +41,16 @@ fn main() -> glib::ExitCode {
     });
 
     let app = application::RustleApplication::new();
-    app.run()
+    let code = app.run();
+    // Gone first, so its D-Bus name is free for the new process to take.
+    drop(app);
+    if let Some(binary) = update::take_restart() {
+        use std::os::unix::process::CommandExt as _;
+        log::info!("restarting into {}", binary.display());
+        let error = std::process::Command::new(&binary).exec();
+        log::error!("could not restart into {}: {error}", binary.display());
+    }
+    code
 }
 
 /// Have WebKit hand its frames to GTK in shared memory, not dmabufs, unless

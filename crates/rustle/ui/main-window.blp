@@ -84,6 +84,16 @@ template $RustleMainWindow: Adw.ApplicationWindow {
                 tooltip-text: _("Main Menu");
                 menu-model: primary_menu;
               }
+
+              // Shown while GitHub's main is ahead of this build (update.rs).
+              [end]
+              Gtk.Button update_button {
+                icon-name: "software-update-available-symbolic";
+                action-name: "app.update";
+                visible: false;
+
+                styles ["update-button"]
+              }
             }
 
             content: Gtk.ScrolledWindow {
@@ -121,6 +131,14 @@ template $RustleMainWindow: Adw.ApplicationWindow {
                 menu-model: primary_menu;
 
                 styles ["flat"]
+              }
+
+              Gtk.Button rail_update_button {
+                icon-name: "software-update-available-symbolic";
+                action-name: "app.update";
+                visible: false;
+
+                styles ["flat", "update-button"]
               }
 
               Gtk.Separator {}
