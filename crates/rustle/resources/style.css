@@ -265,3 +265,19 @@ button.color-swatch {
 .invitation-status:not(.error) {
   color: var(--accent-color);
 }
+
+/* The update button (update.rs) and the dialog's log (dialogs/update.rs). */
+.update-button {
+  color: var(--accent-color);
+}
+
+.update-log {
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, currentColor var(--border-opacity), transparent);
+  background: alpha(currentColor, 0.05);
+}
+
+.update-log textview,
+.update-log textview text {
+  background: transparent;
+}

@@ -258,6 +258,10 @@ mod imp {
         #[template_child]
         pub refresh_button: TemplateChild<gtk::Button>,
         #[template_child]
+        pub update_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub rail_update_button: TemplateChild<gtk::Button>,
+        #[template_child]
         pub search_bar: TemplateChild<gtk::SearchBar>,
         #[template_child]
         pub search_entry: TemplateChild<gtk::SearchEntry>,
@@ -394,6 +398,26 @@ glib::wrapper! {
 }
 
 impl MainWindow {
+    /// The update buttons show while `app.update` is enabled, with its state
+    /// as their tooltip.
+    fn follow_update_action(&self, app: &RustleApplication) {
+        let Some(action) = app.lookup_action(crate::update::ACTION) else {
+            return;
+        };
+        let imp = self.imp();
+        for button in [&*imp.update_button, &*imp.rail_update_button] {
+            action
+                .bind_property("enabled", button, "visible")
+                .sync_create()
+                .build();
+            action
+                .bind_property("state", button, "tooltip-text")
+                .transform_to(|_, state: glib::Variant| state.str().map(str::to_owned))
+                .sync_create()
+                .build();
+        }
+    }
+
     pub fn new(
         app: &RustleApplication,
         db: Rc<RefCell<Database>>,
@@ -444,6 +468,7 @@ impl MainWindow {
         imp.outer_split
             .connect_collapsed_notify(move |split| mark_collapsed(split));
         crate::omarchy::sync_transparency(&window);
+        window.follow_update_action(app);
 
         let _ = imp.avatars.set(AvatarLoader::new(settings.clone()));
         settings.connect_changed(

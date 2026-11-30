@@ -72,6 +72,7 @@ mod imp {
             #[cfg(feature = "graph")]
             crate::bridge::start_if_needed();
             editor::follow_spell_check(&app.settings());
+            crate::update::setup(&app);
             let _ = self.media_activity.set(MediaActivity::new());
             app.load_css();
         }
@@ -255,7 +256,7 @@ impl RustleApplication {
         let quit = gio::ActionEntry::builder("quit")
             .activate(|app: &Self, _, _| {
                 let composers = app.unsaved_composers();
-                app.quit_after(composers);
+                app.quit_after(composers, None);
             })
             .build();
         let focus_mail = gio::ActionEntry::builder("focus-mail")
@@ -347,9 +348,16 @@ impl RustleApplication {
             .collect()
     }
 
+    /// Quit, then start `binary` -- the update just installed -- once any
+    /// unsent draft has been asked about. Keep Editing calls both off.
+    pub(crate) fn quit_and_restart(&self, binary: std::path::PathBuf) {
+        self.quit_after(self.unsaved_composers(), Some(binary));
+    }
+
     /// Quit once each of `composers` in turn has asked what to do with what
     /// was written, as closing it would. Keep Editing in any calls it off.
-    fn quit_after(&self, mut composers: Vec<Composer>) {
+    /// `restart` is started in this one's place once it has shut down.
+    fn quit_after(&self, mut composers: Vec<Composer>, restart: Option<std::path::PathBuf>) {
         let Some(composer) = composers.pop() else {
             // A move still in its undo window goes to the change queue,
             // which sends it on the next launch if not before.
@@ -357,6 +365,9 @@ impl RustleApplication {
                 if let Ok(window) = window.downcast::<MainWindow>() {
                     window.commit_pending_moves();
                 }
+            }
+            if let Some(binary) = restart {
+                crate::update::request_restart(binary);
             }
             self.quit();
             return;
@@ -369,7 +380,7 @@ impl RustleApplication {
         let app = self.downgrade();
         composer.ask_before_leaving(move |has_gone| {
             if let (true, Some(app)) = (has_gone, app.upgrade()) {
-                app.quit_after(composers);
+                app.quit_after(composers, restart);
             }
         });
     }
@@ -377,6 +388,7 @@ impl RustleApplication {
     fn show_about(&self) {
         let about =
             adw::AboutDialog::from_appdata(&format!("{RESOURCE_PATH}/metainfo.xml"), Some(VERSION));
+        about.set_version(&crate::update::version_label());
         about.set_translator_credits(&gettext("translator-credits"));
         about.set_developers(&["Brandon Williams"]);
         about.set_copyright("© 2026 Brandon Williams");

@@ -33,5 +33,6 @@ pub mod secrets;
 pub mod sounds;
 pub mod sync;
 pub mod threads;
+pub mod update;
 pub mod verify;
 pub mod watch;
