@@ -16,6 +16,7 @@ mod i18n;
 mod media_activity;
 mod objects;
 mod omarchy;
+mod power_profile;
 mod settings;
 mod sound;
 mod update;
