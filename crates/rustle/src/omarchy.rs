@@ -15,10 +15,17 @@
 //! the way, which CSS alone can't decide: [`sync_transparency`] gives the
 //! window the `rustle-transparent` class that clears it (style.css).
 //!
+//! While the system power profile is power-saver the sidebar is drawn
+//! opaque, as if the setting were off: the desktop drops window blur to save
+//! battery then, and a see-through sidebar without blur reads badly. This is
+//! a runtime override only; the keys keep what the user chose, and leaving
+//! power-saver brings their sidebar back.
+//!
 //! Themes used to set `--rustle-sidebar-opacity` themselves. The first launch
 //! with the setting carries a followed theme's value over, once
 //! ([`adopt_theme_opacity`]), so nothing changes on screen.
 
+use crate::power_profile::PowerSaverWatch;
 use crate::window::MainWindow;
 use crate::{accent, settings as keys};
 use adw::prelude::*;
@@ -60,11 +67,15 @@ struct Inner {
     /// `--rustle-sidebar-opacity`, above `provider`.
     sidebar: gtk::CssProvider,
     monitor: RefCell<Option<gio::FileMonitor>>,
+    /// The system power profile is power-saver.
+    power_saver: Cell<bool>,
+    power_watch: RefCell<Option<PowerSaverWatch>>,
 }
 
-/// The opacity the settings ask for: 1 when the sidebar isn't transparent.
-fn sidebar_opacity(transparent: bool, opacity: f64) -> f32 {
-    if transparent {
+/// The opacity in force: what the settings ask for, or 1 when the sidebar
+/// isn't transparent or the system is saving power.
+fn sidebar_opacity(transparent: bool, opacity: f64, power_saver: bool) -> f32 {
+    if transparent && !power_saver {
         opacity.clamp(0.0, 1.0) as f32
     } else {
         1.0
@@ -110,6 +121,8 @@ impl OmarchyTheme {
             provider: gtk::CssProvider::new(),
             sidebar: gtk::CssProvider::new(),
             monitor: RefCell::new(None),
+            power_saver: Cell::new(false),
+            power_watch: RefCell::new(None),
         });
         gtk::style_context_add_provider_for_display(
             display,
@@ -148,17 +161,27 @@ impl OmarchyTheme {
         inner.watch();
         inner.reload();
         inner.apply_sidebar();
+        let power_watch = PowerSaverWatch::start(glib::clone!(
+            #[weak]
+            inner,
+            move |saving| {
+                inner.power_saver.set(saving);
+                inner.apply_sidebar();
+            }
+        ));
+        inner.power_watch.replace(Some(power_watch));
         Self { _inner: inner }
     }
 }
 
 impl Inner {
-    /// State the sidebar opacity the settings ask for, and clear or restore
-    /// each main window's background to match.
+    /// State the sidebar opacity in force, and clear or restore each main
+    /// window's background to match.
     fn apply_sidebar(&self) {
         let opacity = sidebar_opacity(
             self.settings.boolean(keys::TRANSPARENT_SIDEBAR),
             self.settings.double(keys::SIDEBAR_OPACITY),
+            self.power_saver.get(),
         );
         SIDEBAR_OPACITY.set(opacity);
         self.sidebar.load_from_string(&format!(
@@ -251,8 +274,15 @@ mod tests {
 
     #[test]
     fn the_sidebar_is_only_see_through_while_the_setting_is_on() {
-        assert_eq!(sidebar_opacity(true, 0.8), 0.8);
-        assert_eq!(sidebar_opacity(false, 0.3), 1.0);
-        assert_eq!(sidebar_opacity(true, 1.5), 1.0);
+        assert_eq!(sidebar_opacity(true, 0.8, false), 0.8);
+        assert_eq!(sidebar_opacity(false, 0.3, false), 1.0);
+        assert_eq!(sidebar_opacity(true, 1.5, false), 1.0);
+    }
+
+    #[test]
+    fn power_saver_makes_the_sidebar_opaque_whatever_the_setting() {
+        assert_eq!(sidebar_opacity(true, 0.8, true), 1.0);
+        assert_eq!(sidebar_opacity(true, 0.0, true), 1.0);
+        assert_eq!(sidebar_opacity(false, 0.3, true), 1.0);
     }
 }
