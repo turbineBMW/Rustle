@@ -149,8 +149,19 @@ impl MainWindow {
         let job_account = account.clone();
         let job_folder = folder_name.map(str::to_string);
         let known = self.known_mail(account, folder_name);
+        // On an explicit foreground refresh, ask a local graphmail-bridge to
+        // poll Microsoft Graph first so this IMAP fetch sees new mail right away.
+        let bridge_sync_port = (!in_background && offset == 0).then(|| self.bridge_http_port());
         workers::run(
-            move || sync_job(&job_account, job_folder.as_deref(), offset, &known),
+            move || {
+                sync_job(
+                    &job_account,
+                    job_folder.as_deref(),
+                    offset,
+                    &known,
+                    bridge_sync_port,
+                )
+            },
             glib::clone!(
                 #[weak(rename_to = window)]
                 self,
@@ -162,6 +173,14 @@ impl MainWindow {
                 }
             ),
         );
+    }
+
+    fn bridge_http_port(&self) -> u16 {
+        #[cfg(feature = "graph")]
+        if let Some(port) = crate::bridge::http_port() {
+            return port;
+        }
+        self.settings().int(keys::BRIDGE_PHOTO_PORT).clamp(1, 65535) as u16
     }
 
     /// What the database holds of the mailbox a sync is about to fetch (the
@@ -826,11 +845,15 @@ fn sync_job(
     folder_name: Option<&str>,
     offset: u32,
     known: &KnownMail,
+    bridge_sync_port: Option<u16>,
 ) -> Result<SyncResult, Failure> {
     let Some(credential) = secrets::credential_for(account) else {
         log::warn!("could not sign in to account {}", account.email);
         return Err(Failure::NoCredential);
     };
+    if let Some(port) = bridge_sync_port {
+        sync::nudge_bridge(account, &credential, port, folder_name);
+    }
     sync::fetch_mailbox(
         account,
         &credential,
