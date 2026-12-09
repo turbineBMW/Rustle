@@ -2,7 +2,7 @@
 
 use crate::account_colors;
 use crate::account_pictures;
-use crate::avatar_loader::AvatarLoader;
+use crate::avatar_loader::{self, AvatarLoader};
 use crate::i18n;
 use crate::objects::EmailObject;
 use adw::prelude::*;
@@ -11,6 +11,7 @@ use gtk::pango;
 use gtk::subclass::prelude::*;
 use rustle_core::mime::displayable;
 use rustle_core::models::{Account, Email};
+use rustle_core::subject;
 use std::cell::{Cell, RefCell};
 
 mod imp {
@@ -22,6 +23,9 @@ mod imp {
         pub star: gtk::Image,
         pub pin: gtk::Image,
         pub date: gtk::Label,
+        /// The list or project a message came through (`[FieldHook]`),
+        /// lifted off the subject into a chip.
+        pub tag: gtk::Label,
         pub subject: gtk::Label,
         pub preview: gtk::Label,
         /// The unified inbox's mark of which account a message is in, on the
@@ -47,7 +51,7 @@ mod imp {
                     .build()
             };
             EmailRow {
-                avatar: adw::Avatar::new(40, None, true),
+                avatar: adw::Avatar::new(36, None, true),
                 sender: label(&["email-sender"]),
                 star: gtk::Image::builder()
                     .icon_name("starred-symbolic")
@@ -60,7 +64,14 @@ mod imp {
                     .build(),
                 date: gtk::Label::builder()
                     .xalign(1.0)
-                    .css_classes(["dim-label"])
+                    .css_classes(["email-date", "dim-label"])
+                    .build(),
+                tag: gtk::Label::builder()
+                    .ellipsize(pango::EllipsizeMode::End)
+                    .max_width_chars(14)
+                    .valign(gtk::Align::Center)
+                    .css_classes(["email-tag"])
+                    .visible(false)
                     .build(),
                 subject: label(&["email-subject"]),
                 preview: label(&["email-preview", "dim-label"]),
@@ -127,7 +138,11 @@ mod imp {
             top.append(&self.pin);
             top.append(&self.date);
             text.append(&top);
-            text.append(&self.subject);
+            let subject_line = gtk::Box::builder().spacing(6).build();
+            subject_line.append(&self.tag);
+            self.subject.set_hexpand(true);
+            subject_line.append(&self.subject);
+            text.append(&subject_line);
 
             text.append(&self.preview);
         }
@@ -179,7 +194,11 @@ impl EmailRow {
         self.show_flags(email);
         imp.date.set_label(&i18n::time_label(&email.date));
         imp.date_value.replace(email.date.to_string());
-        imp.subject.set_label(&displayable(&email.subject));
+        let subject = subject::for_list(&displayable(&email.subject));
+        imp.tag
+            .set_label(subject.tag.as_deref().unwrap_or_default());
+        imp.tag.set_visible(subject.tag.is_some());
+        imp.subject.set_label(&subject.text);
         imp.preview.set_label(&displayable(&email.preview));
         let picture = account.and_then(account_pictures::texture);
         imp.account_picture.set_custom_image(picture.as_ref());
@@ -250,16 +269,16 @@ impl EmailRow {
         // lands after this row was rebound to someone else.
         let imp = self.imp();
         imp.address.replace(address.to_string());
-        imp.avatar.set_custom_image(None::<&gtk::gdk::Paintable>);
+        avatar_loader::clear(&imp.avatar);
         let Some(avatars) = imp.avatars.borrow().clone() else {
             return;
         };
         let expected = address.to_string();
         let row = self.downgrade();
-        avatars.load(address, move |texture| {
+        avatars.load(address, move |face| {
             if let Some(row) = row.upgrade() {
                 if *row.imp().address.borrow() == expected {
-                    row.imp().avatar.set_custom_image(Some(texture));
+                    face.show_on(&row.imp().avatar);
                 }
             }
         });

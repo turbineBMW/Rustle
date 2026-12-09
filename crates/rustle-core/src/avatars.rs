@@ -272,6 +272,55 @@ fn read_image(
     Some((data, width))
 }
 
+/// What a sender picture needs drawn behind it. Photos fill their circle, but
+/// a favicon is often a dark logo on a clear background (GitHub's octocat),
+/// which on a dark list is a black hole; it gets a plate in the colour that
+/// sets it off, so a logo reads the same in either theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Plate {
+    None,
+    /// A dark or mid-toned logo: drawn on a light disc.
+    Light,
+    /// A pale logo: drawn on a dark disc.
+    Dark,
+}
+
+/// Classify a picture from its pixels, straight (not premultiplied) RGBA in
+/// rows of `width`. Only the inscribed circle counts, since the round avatar
+/// shows nothing else; clear means more than a tenth of that is see-through.
+pub fn plate_for(width: usize, pixels: &[[u8; 4]]) -> Plate {
+    if width == 0 {
+        return Plate::None;
+    }
+    let height = pixels.len() / width;
+    let (cx, cy) = (width as f64 / 2.0, height as f64 / 2.0);
+    let radius = cx.min(cy);
+    let (mut total, mut clear) = (0u64, 0u64);
+    let (mut weight, mut light) = (0f64, 0f64);
+    for (i, [r, g, b, a]) in pixels.iter().copied().enumerate() {
+        let (x, y) = ((i % width) as f64 + 0.5, (i / width) as f64 + 0.5);
+        if (x - cx).powi(2) + (y - cy).powi(2) > radius * radius {
+            continue;
+        }
+        total += 1;
+        if a < 128 {
+            clear += 1;
+        }
+        let alpha = f64::from(a) / 255.0;
+        let luma = (0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b)) / 255.0;
+        weight += alpha;
+        light += alpha * luma;
+    }
+    if total == 0 || clear * 10 <= total || weight < 1.0 {
+        return Plate::None;
+    }
+    if light / weight < 0.6 {
+        Plate::Light
+    } else {
+        Plate::Dark
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,5 +374,35 @@ mod tests {
         let decode = |_: &[u8]| Some(1);
         assert!(fetch("nobody@nowhere.invalid", &[bridge], dir.path(), &decode).is_none());
         assert!(!cache_path(dir.path(), "nobody@nowhere.invalid").exists());
+    }
+
+    /// A 10x10 picture: `content` inside a centred disc of `radius`, clear
+    /// around it.
+    fn disc(content: [u8; 4], radius: f64) -> Vec<[u8; 4]> {
+        (0..100)
+            .map(|i| {
+                let (x, y) = ((i % 10) as f64 + 0.5 - 5.0, (i / 10) as f64 + 0.5 - 5.0);
+                if x * x + y * y <= radius * radius {
+                    content
+                } else {
+                    [0, 0, 0, 0]
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn plates_follow_the_logo() {
+        let dark = [20, 20, 20, 255];
+        // An opaque photo, dark or not, needs nothing.
+        assert_eq!(plate_for(10, &[dark; 100]), Plate::None);
+        // A photo cut to a circle: only the hidden corners are clear.
+        assert_eq!(plate_for(10, &disc(dark, 5.0)), Plate::None);
+        // A small black logo on a clear background, and a white one.
+        assert_eq!(plate_for(10, &disc(dark, 3.0)), Plate::Light);
+        assert_eq!(plate_for(10, &disc([250, 250, 250, 255], 3.0)), Plate::Dark);
+        // Nothing to see at all.
+        assert_eq!(plate_for(10, &[[0, 0, 0, 0]; 100]), Plate::None);
+        assert_eq!(plate_for(0, &[]), Plate::None);
     }
 }

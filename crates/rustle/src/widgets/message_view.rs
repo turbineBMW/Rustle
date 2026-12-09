@@ -152,9 +152,7 @@ impl MessageView {
         header.append(&avatar);
         if !email.sender_address.is_empty() {
             let avatar = avatar.clone();
-            avatars.load(&email.sender_address, move |texture| {
-                avatar.set_custom_image(Some(texture))
-            });
+            avatars.load(&email.sender_address, move |face| face.show_on(&avatar));
         }
 
         let names = gtk::Box::builder()

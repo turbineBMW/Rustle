@@ -31,6 +31,7 @@ pub mod queue;
 pub mod rules;
 pub mod secrets;
 pub mod sounds;
+pub mod subject;
 pub mod sync;
 pub mod threads;
 pub mod update;
