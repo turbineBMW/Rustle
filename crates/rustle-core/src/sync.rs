@@ -5,7 +5,7 @@ use crate::address;
 use crate::dates;
 use crate::folders::{self, FolderRole};
 use crate::models::NO_SUBJECT;
-use crate::models::{Account, MessageFlags, MessageHeader};
+use crate::models::{Account, MessageFlags, MessageHeader, Security};
 use crate::net::auth::Credential;
 use crate::net::errors::NetError;
 use crate::net::imap::{
@@ -13,8 +13,10 @@ use crate::net::imap::{
 };
 use crate::net::pool;
 use crate::net::smtp::SmtpSession;
+use base64::Engine;
 use log::warn;
 use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
 use std::time::Duration;
 
 pub type Result<T> = std::result::Result<T, NetError>;
@@ -618,6 +620,88 @@ fn message_id_criteria(message_id: &str) -> Option<String> {
     Some(format!("HEADER Message-ID {}", quote_mailbox(message_id)))
 }
 
+/// How long to wait for a local graphmail-bridge to finish an on-demand
+/// Microsoft Graph poll before continuing with the IMAP fetch.
+const BRIDGE_SYNC_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Build the `POST /sync` URL for a loopback graphmail-bridge account,
+/// optionally asking it to also refresh `folder_name` alongside Inbox/Sent/Drafts.
+pub fn bridge_sync_url(imap_host: &str, port: u16, folder_name: Option<&str>) -> Option<String> {
+    let host = imap_host.trim().trim_matches(['[', ']']);
+    let loopback = host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<IpAddr>()
+            .is_ok_and(|address| address.is_loopback());
+    if !loopback {
+        return None;
+    }
+    let host = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    };
+    let folder = folder_name
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && *name != folders::OUTBOX_FOLDER);
+    match folder {
+        Some(name) => Some(format!(
+            "http://{host}:{port}/sync?folder={}",
+            percent_encoding::utf8_percent_encode(name, percent_encoding::NON_ALPHANUMERIC)
+        )),
+        None => Some(format!("http://{host}:{port}/sync")),
+    }
+}
+
+/// Ask a local graphmail-bridge (built-in or standalone) to poll Microsoft
+/// Graph now and wait until that round finishes, so the IMAP fetch that follows
+/// sees new mail immediately. Accounts that aren't unencrypted loopback bridges
+/// are skipped, and a bridge that doesn't answer `/sync` never blocks IMAP.
+pub fn nudge_bridge(
+    account: &Account,
+    credential: &Credential,
+    port: u16,
+    folder_name: Option<&str>,
+) {
+    if account.is_online_account() || account.imap_security != Security::None {
+        return;
+    }
+    let Some(url) = bridge_sync_url(&account.imap_host, port, folder_name) else {
+        return;
+    };
+    let encoded = base64::engine::general_purpose::STANDARD
+        .encode(format!("{}:{}", credential.user, credential.secret));
+    let agent = ureq::Agent::config_builder()
+        .max_redirects(0)
+        .timeout_global(Some(BRIDGE_SYNC_TIMEOUT))
+        .build()
+        .new_agent();
+    match agent
+        .post(&url)
+        .header("Authorization", &format!("Basic {encoded}"))
+        .send(&[] as &[u8])
+    {
+        Ok(_) => log::debug!("graphmail-bridge refreshed {} via {url}", account.email),
+        Err(ureq::Error::StatusCode(status)) if status >= 500 => {
+            warn!(
+                "graphmail-bridge refresh for {} returned {status}",
+                account.email
+            );
+        }
+        Err(ureq::Error::StatusCode(status)) => {
+            log::debug!(
+                "local bridge at {url} answered {status} to /sync for {}",
+                account.email
+            );
+        }
+        Err(error) => {
+            log::debug!(
+                "local bridge at {url} unreachable for /sync ({}): {error}",
+                account.email
+            );
+        }
+    }
+}
+
 /// Send an RFC 8058 one-click unsubscribe. Nothing authenticates this beyond
 /// the token already in the URL, so a redirect off https would put that
 /// token on the wire in the clear -- redirects are refused entirely.
@@ -737,5 +821,22 @@ mod tests {
     #[test]
     fn unsubscribe_requires_https() {
         assert!(post_unsubscribe("http://list.example/u").is_err());
+    }
+
+    #[test]
+    fn bridge_sync_url_accepts_only_loopback_and_encodes_folder() {
+        assert_eq!(
+            bridge_sync_url("127.0.0.1", 1180, None).as_deref(),
+            Some("http://127.0.0.1:1180/sync")
+        );
+        assert_eq!(
+            bridge_sync_url("localhost", 1180, Some("Work/Receipts 2026")).as_deref(),
+            Some("http://localhost:1180/sync?folder=Work%2FReceipts%202026")
+        );
+        assert_eq!(
+            bridge_sync_url("::1", 1180, Some(folders::OUTBOX_FOLDER)).as_deref(),
+            Some("http://[::1]:1180/sync")
+        );
+        assert_eq!(bridge_sync_url("imap.example.com", 1180, None), None);
     }
 }
