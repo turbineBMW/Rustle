@@ -306,15 +306,22 @@ impl MainWindow {
 
     /// Open a unified view from the rail, which stays as it is.
     fn select_unified(&self, which: Unified) {
-        if let Some(position) = self.unified_position(which) {
-            self.imp()
-                .folder_selection
-                .get()
-                .expect("built")
-                .set_selected(position);
-        }
+        self.select_unified_view(which);
         // The click toggled the button, whether or not the view changed.
         self.sync_rail_buttons();
+    }
+
+    /// Select a unified view's sidebar row; false if there is none.
+    pub(super) fn select_unified_view(&self, which: Unified) -> bool {
+        let Some(position) = self.unified_position(which) else {
+            return false;
+        };
+        self.imp()
+            .folder_selection
+            .get()
+            .expect("built")
+            .set_selected(position);
+        true
     }
 
     /// Press the rail button of the unified view on show, if one is.

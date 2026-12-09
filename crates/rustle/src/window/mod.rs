@@ -958,6 +958,26 @@ impl MainWindow {
         glib::Propagation::Proceed
     }
 
+    /// Show the list a notification about `folder_id` points at: the unified
+    /// inbox when the user prefers it and the folder is one of its inboxes,
+    /// otherwise the folder itself.
+    pub fn show_notified_folder(&self, folder_id: i64) {
+        if self.state().view.is_none() {
+            return;
+        }
+        let wants_unified = self.settings().string(keys::NOTIFICATION_OPENS) == "unified";
+        if wants_unified
+            && self
+                .inbox_folders()
+                .iter()
+                .any(|folder| folder.id == folder_id)
+            && self.select_unified_view(Unified::Inbox)
+        {
+            return;
+        }
+        self.select_folder_by_id(folder_id);
+    }
+
     /// Open one message by IMAP UID (from a notification). Clearing
     /// `rendered_id` makes the reader rebuild even if the message is already
     /// shown, so the usual open path marks it read.
@@ -965,13 +985,15 @@ impl MainWindow {
         if self.state().view.is_none() {
             return;
         }
-        self.select_folder_by_id(folder_id);
+        self.show_notified_folder(folder_id);
         let model = self.email_model();
         for index in 0..model.n_items() {
             let Some(email) = model.item(index).and_downcast::<EmailObject>() else {
                 continue;
             };
-            let holds_uid = email.with(|c| c.server_id.as_deref() == Some(uid));
+            // UIDs repeat across folders, and the unified inbox lists several.
+            let holds_uid =
+                email.with(|c| c.folder_id == folder_id && c.server_id.as_deref() == Some(uid));
             if holds_uid {
                 self.state_mut().rendered_id = None;
                 let selection = self.selection();

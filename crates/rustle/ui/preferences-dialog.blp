@@ -17,6 +17,11 @@ template $RustlePreferencesDialog: Adw.PreferencesDialog {
         title: _("Notification Sound");
       }
 
+      Adw.ComboRow notification_opens_row {
+        title: _("Open Notifications In");
+        subtitle: _("Where clicking a new-mail notification takes you");
+      }
+
       Adw.SwitchRow images_row {
         title: _("Load Remote Images");
         subtitle: _("Load images from the internet without asking");

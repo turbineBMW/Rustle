@@ -649,7 +649,10 @@ impl MainWindow {
                 &[],
             ));
             notification.set_body(Some(&senders.join(", ")));
-            notification.set_default_action("app.focus-mail");
+            notification.set_default_action_and_target_value(
+                "app.open-folder",
+                Some(&folder_id.to_variant()),
+            );
             notification
         };
         notification.set_icon(&Self::app_icon());
