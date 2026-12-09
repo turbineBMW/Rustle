@@ -14,6 +14,15 @@ use gtk::glib;
 use rustle_core::assistant::Harness;
 use std::cell::{Cell, RefCell};
 
+/// The notification-target combo, in row order: the value stored in
+/// GSettings and the label shown for it.
+fn notification_targets() -> [(&'static str, String); 2] {
+    [
+        ("account", gettext("Account")),
+        ("unified", gettext("Unified Inbox")),
+    ]
+}
+
 /// The sync-interval combo, in row order: the minute value stored in
 /// GSettings and the label shown for it. 0 = manual only.
 fn sync_intervals() -> [(i32, String); 5] {
@@ -43,6 +52,8 @@ mod imp {
         pub notifications_row: TemplateChild<adw::SwitchRow>,
         #[template_child]
         pub sound_row: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub notification_opens_row: TemplateChild<adw::ComboRow>,
         #[template_child]
         pub images_row: TemplateChild<adw::SwitchRow>,
         #[template_child]
@@ -134,6 +145,7 @@ impl PreferencesDialog {
                 }
             ),
         );
+        dialog.setup_notification_opens(settings);
         settings
             .bind(keys::LOAD_REMOTE_IMAGES, &*imp.images_row, "active")
             .build();
@@ -230,6 +242,38 @@ impl PreferencesDialog {
             move |row| dialog.on_autostart_toggled(row.is_active())
         ));
         dialog
+    }
+
+    /// Where a clicked notification lands; moot with notifications off.
+    fn setup_notification_opens(&self, settings: &gio::Settings) {
+        let imp = self.imp();
+        let row = &imp.notification_opens_row;
+        let targets = notification_targets();
+        let labels: Vec<&str> = targets.iter().map(|(_, label)| label.as_str()).collect();
+        row.set_model(Some(&gtk::StringList::new(&labels)));
+        let current = settings.string(keys::NOTIFICATION_OPENS);
+        let index = targets
+            .iter()
+            .position(|(value, _)| *value == current.as_str())
+            .unwrap_or(0);
+        row.set_selected(index as u32);
+        row.connect_selected_notify(glib::clone!(
+            #[weak(rename_to = dialog)]
+            self,
+            move |row| {
+                let Some((value, _)) = notification_targets().get(row.selected() as usize).cloned()
+                else {
+                    return;
+                };
+                if let Some(settings) = dialog.imp().settings.borrow().as_ref() {
+                    let _ = settings.set_string(keys::NOTIFICATION_OPENS, value);
+                }
+            }
+        ));
+        settings
+            .bind(keys::NOTIFICATIONS, &**row, "sensitive")
+            .get_only()
+            .build();
     }
 
     /// Off, or one of the tools; one not on this machine says so. The

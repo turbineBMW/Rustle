@@ -11,6 +11,15 @@
 			<summary>New mail sound</summary>
 			<description>What plays with a new-mail notification unless an account overrides it: "system" for the desktop sound theme's new-mail sound, "none" for silence, or the path of an audio file.</description>
 		</key>
+		<key name="notification-opens" type="s">
+			<choices>
+				<choice value="account"/>
+				<choice value="unified"/>
+			</choices>
+			<default>"account"</default>
+			<summary>Where notifications open</summary>
+			<description>Where clicking a new-mail notification takes you: "account" opens the folder the mail arrived in, "unified" opens the unified inbox when the mail arrived in an inbox (other folders still open on their own).</description>
+		</key>
 		<key name="load-remote-images" type="b">
 			<default>false</default>
 			<summary>Load remote images</summary>

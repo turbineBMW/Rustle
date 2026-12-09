@@ -7,6 +7,7 @@ pub const SYNC_INTERVAL: &str = "sync-interval-minutes";
 pub const DOWNLOAD_ALL_MAIL: &str = "download-all-mail";
 pub const NOTIFICATIONS: &str = "notifications";
 pub const NOTIFICATION_SOUND: &str = "notification-sound";
+pub const NOTIFICATION_OPENS: &str = "notification-opens";
 pub const LOAD_REMOTE_IMAGES: &str = "load-remote-images";
 pub const LOAD_SENDER_AVATARS: &str = "load-sender-avatars";
 pub const READER_ZOOM: &str = "reader-zoom";

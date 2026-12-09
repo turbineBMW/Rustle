@@ -275,6 +275,19 @@ impl RustleApplication {
                 }
             })
             .build();
+        // A notification about several messages: the folder they arrived in.
+        let open_folder = gio::ActionEntry::builder("open-folder")
+            .parameter_type(Some(glib::VariantTy::INT64))
+            .activate(|app: &Self, _, parameter| {
+                app.activate();
+                let Some(folder_id) = parameter.and_then(|p| p.get::<i64>()) else {
+                    return;
+                };
+                if let Some(window) = app.active_window().and_downcast::<MainWindow>() {
+                    window.show_notified_folder(folder_id);
+                }
+            })
+            .build();
         // A button on a new-mail notification: (folder id, UID, what to do).
         let mail_action = gio::ActionEntry::builder("mail-action")
             .parameter_type(Some(&glib::VariantType::new("(xss)").expect("valid type")))
@@ -298,6 +311,7 @@ impl RustleApplication {
             quit,
             focus_mail,
             open_mail,
+            open_folder,
         ]);
 
         for (name, accels) in [
