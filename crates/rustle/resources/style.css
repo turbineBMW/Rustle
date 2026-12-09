@@ -1,14 +1,24 @@
-/* The accent follows the GNOME setting through libadwaita's CSS variables.
-   Unread emails tint the whole row and carry an accent bar on the
-   left edge, so they read at a glance without an indicator to hunt for.
-   The selected row keeps libadwaita's highlight and only the bar remains. */
+/* The message list: rounded rows inset from the pane's edges, set apart by
+   space rather than rules, as libadwaita's own sidebars are. The accent
+   follows the GNOME setting through libadwaita's CSS variables. Unread emails
+   tint the whole row and carry an accent bar on the left edge, so they read
+   at a glance without an indicator to hunt for. The selected row keeps
+   libadwaita's highlight and only the bar remains. The row's padding is the
+   inner box's, so the tint fills it to the rounded edge. */
+.email-list > row {
+  padding: 0;
+  margin: 0 6px 2px;
+  border-radius: 10px;
+}
+
 .email-row {
-  padding: 8px 12px;
+  padding: 9px 10px;
+  border-radius: 10px;
 }
 
 .email-row.unread {
   background-color: color-mix(in srgb, var(--accent-bg-color) 14%, transparent);
-  box-shadow: inset 4px 0 var(--accent-bg-color);
+  box-shadow: inset 3px 0 var(--accent-bg-color);
 }
 
 .email-list > row:hover .email-row.unread {
@@ -17,67 +27,76 @@
 
 .email-list > row:selected .email-row.unread {
   background-color: transparent;
-  box-shadow: inset 4px 0 var(--accent-fg-color);
+  box-shadow: inset 3px 0 var(--accent-fg-color);
 }
 
+/* Three steps of weight: who, what, and the line of body beneath, with the
+   date small beside the name. */
 .email-sender {
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .unread .email-sender {
-  font-weight: bold;
+  font-weight: 800;
 }
 
 .unread .email-subject {
-  font-weight: bold;
+  font-weight: 600;
 }
 
-/* A line of body: smaller than the subject, and dimmed to match the date
-   (both carry libadwaita's dim-label). */
+.email-date {
+  font-size: 0.85em;
+  font-feature-settings: "tnum";
+}
+
 .email-preview {
   font-size: 0.9em;
 }
 
-/* A hairline between emails, as in Mail.app. Rows are squared off
-   and run edge to edge so the line is straight rather than following the
-   sidebar's rounded corners; the shadow costs no layout and is dropped under
-   the selected row. */
-.email-list > row {
-  border-radius: 0;
-  margin-left: 0;
-  margin-right: 0;
+/* The list or project a message came through, lifted off its subject
+   (rustle_core::subject). */
+.email-tag {
+  font-size: 0.75em;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  background-color: alpha(currentColor, 0.1);
+  color: alpha(currentColor, 0.75);
 }
 
-.email-list > row:not(:last-child):not(:selected) {
-  box-shadow: inset 0 -1px var(--border-color);
+/* A sender picture that is a clear logo sits on a disc that sets it off
+   (rustle_core::avatars::Plate), or a black logo vanishes into a dark list.
+   AdwAvatar's own node is named `widget`; the `avatar` inside it is the one
+   libadwaita paints, and its `avatar.image { background: none }` needs the
+   extra class to lose. */
+.plate-light > avatar.image {
+  background-color: #f6f5f4;
+  background-image: none;
 }
 
-/* Sticky day headers (Today / Yesterday / Wednesday, August 26th): opaque so
-   rows scroll under them, a shade lighter than the list behind. With a
-   see-through sidebar they fade with the list, or they'd be solid stripes
-   across it; rows then show faintly under the pinned one. The hairline
-   is the rows' own; `--border-color` would follow the label's dimmed text
-   colour and come out fainter. */
+.plate-dark > avatar.image {
+  background-color: #2e2e32;
+  background-image: none;
+}
+
+/* Sticky day headers (Today / Yesterday / Wednesday, August 26th): a small
+   label on the list's own colour, opaque so rows scroll under it. With a
+   see-through sidebar it fades with the list. The shadow redraws the pane's
+   edge line, which the header would otherwise paint over. */
 .email-list > header,
 .sticky-day {
-  background: alpha(color-mix(in srgb, var(--sidebar-bg-color), white 10%), var(--rustle-sidebar-opacity));
-  box-shadow:
-    inset 0 -1px color-mix(in srgb, var(--sidebar-fg-color) var(--border-opacity), transparent),
-    inset -1px 0 var(--sidebar-border-color);
-  padding: 4px 12px;
+  background: alpha(var(--secondary-sidebar-bg-color), var(--rustle-sidebar-opacity));
+  box-shadow: inset -1px 0 var(--sidebar-border-color);
+  padding: 10px 16px 4px;
 }
 
-/* Being opaque, they'd otherwise paint over the pane's edge line, which the
-   see-through rows leave showing; the second shadow above redraws it. */
 .email-list > header:dir(rtl),
 .sticky-day:dir(rtl) {
-  box-shadow:
-    inset 0 -1px color-mix(in srgb, var(--sidebar-fg-color) var(--border-opacity), transparent),
-    inset 1px 0 var(--sidebar-border-color);
+  box-shadow: inset 1px 0 var(--sidebar-border-color);
 }
 
 .email-day-header {
-  font-size: 0.85em;
+  font-size: 0.8em;
   font-weight: bold;
   color: var(--dim-label-color, alpha(currentColor, 0.55));
 }

@@ -5,12 +5,12 @@
 
 use crate::settings;
 use crate::workers;
+use adw::prelude::*;
 use gtk::gdk;
 use gtk::gdk_pixbuf::Pixbuf;
 use gtk::gio;
 use gtk::glib;
-use gtk::prelude::*;
-use rustle_core::avatars::{self, Bridge};
+use rustle_core::avatars::{self, Bridge, Plate};
 use rustle_core::models::{Account, Security};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -20,11 +20,46 @@ use std::rc::Rc;
 /// ponytail: clears wholesale rather than evicting; an LRU if churn shows up.
 const MAX_CACHED: usize = 500;
 
-type Callback = Box<dyn Fn(&gdk::Texture)>;
+type Callback = Box<dyn Fn(&Face)>;
+
+/// A sender's picture and what it needs drawn behind it.
+#[derive(Clone)]
+pub struct Face {
+    pub texture: gdk::Texture,
+    pub plate: Plate,
+}
+
+impl Face {
+    /// Put this picture on `avatar`, on a plate if it is a clear logo.
+    pub fn show_on(&self, avatar: &adw::Avatar) {
+        avatar.set_custom_image(Some(&self.texture));
+        set_plate(avatar, self.plate);
+    }
+}
+
+/// Back to initials: the picture and its plate go. Rows are recycled, so a
+/// row bound to someone else must not keep the last sender's face.
+pub fn clear(avatar: &adw::Avatar) {
+    avatar.set_custom_image(None::<&gdk::Paintable>);
+    set_plate(avatar, Plate::None);
+}
+
+fn set_plate(avatar: &adw::Avatar, plate: Plate) {
+    for (class, on) in [
+        ("plate-light", plate == Plate::Light),
+        ("plate-dark", plate == Plate::Dark),
+    ] {
+        if on {
+            avatar.add_css_class(class);
+        } else {
+            avatar.remove_css_class(class);
+        }
+    }
+}
 
 #[derive(Default)]
 struct State {
-    cache: HashMap<String, Option<gdk::Texture>>,
+    cache: HashMap<String, Option<Face>>,
     waiting: HashMap<String, Vec<Callback>>,
     /// Accounts whose IMAP server is a local bridge; see [`AvatarLoader::set_accounts`].
     bridge_accounts: Vec<Account>,
@@ -60,15 +95,15 @@ impl AvatarLoader {
         self.state.borrow_mut().bridge_accounts = bridge_accounts;
     }
 
-    pub fn load(&self, address: &str, on_ready: impl Fn(&gdk::Texture) + 'static) {
+    pub fn load(&self, address: &str, on_ready: impl Fn(&Face) + 'static) {
         let address = address.trim().to_lowercase();
         if address.is_empty() || !self.settings.boolean(settings::LOAD_SENDER_AVATARS) {
             return;
         }
         let mut state = self.state.borrow_mut();
         if let Some(cached) = state.cache.get(&address) {
-            if let Some(texture) = cached {
-                on_ready(texture);
+            if let Some(face) = cached {
+                on_ready(face);
             }
             return;
         }
@@ -105,25 +140,29 @@ impl AvatarLoader {
                         })
                     })
                     .collect();
-                avatars::fetch(&address, &bridges, &cache_dir, &decode_width)
+                let bytes = avatars::fetch(&address, &bridges, &cache_dir, &decode_width)?;
+                let plate = plate_of(&bytes);
+                Some((bytes, plate))
             },
-            move |bytes| loader.deliver(&key, bytes),
+            move |found| loader.deliver(&key, found),
         );
     }
 
-    fn deliver(&self, address: &str, bytes: Option<Vec<u8>>) {
-        let texture =
-            bytes.and_then(|data| gdk::Texture::from_bytes(&glib::Bytes::from_owned(data)).ok());
+    fn deliver(&self, address: &str, found: Option<(Vec<u8>, Plate)>) {
+        let face = found.and_then(|(data, plate)| {
+            let texture = gdk::Texture::from_bytes(&glib::Bytes::from_owned(data)).ok()?;
+            Some(Face { texture, plate })
+        });
         let mut state = self.state.borrow_mut();
         if state.cache.len() >= MAX_CACHED {
             state.cache.clear();
         }
-        state.cache.insert(address.to_string(), texture.clone());
+        state.cache.insert(address.to_string(), face.clone());
         let callbacks = state.waiting.remove(address).unwrap_or_default();
         drop(state);
-        if let Some(texture) = texture {
+        if let Some(face) = face {
             for callback in callbacks {
-                callback(&texture);
+                callback(&face);
             }
         }
     }
@@ -135,4 +174,44 @@ fn decode_width(data: &[u8]) -> Option<u32> {
     Pixbuf::from_read(Cursor::new(data.to_vec()))
         .ok()
         .map(|pixbuf| pixbuf.width().max(0) as u32)
+}
+
+/// What the picture needs behind it, judged on a small copy: a favicon can be
+/// large, and the answer doesn't need every pixel.
+fn plate_of(data: &[u8]) -> Plate {
+    let Ok(pixbuf) = Pixbuf::from_read(Cursor::new(data.to_vec())) else {
+        return Plate::None;
+    };
+    if !pixbuf.has_alpha() {
+        return Plate::None;
+    }
+    let pixbuf = if pixbuf.width() > 64 || pixbuf.height() > 64 {
+        match pixbuf.scale_simple(64, 64, gtk::gdk_pixbuf::InterpType::Bilinear) {
+            Some(small) => small,
+            None => return Plate::None,
+        }
+    } else {
+        pixbuf
+    };
+    let (width, height) = (
+        pixbuf.width().max(0) as usize,
+        pixbuf.height().max(0) as usize,
+    );
+    let stride = pixbuf.rowstride().max(0) as usize;
+    let channels = pixbuf.n_channels().max(0) as usize;
+    if channels != 4 {
+        return Plate::None;
+    }
+    let bytes = pixbuf.read_pixel_bytes();
+    let mut pixels = Vec::with_capacity(width * height);
+    for y in 0..height {
+        for x in 0..width {
+            let at = y * stride + x * channels;
+            let Some(p) = bytes.get(at..at + 4) else {
+                return Plate::None;
+            };
+            pixels.push([p[0], p[1], p[2], p[3]]);
+        }
+    }
+    avatars::plate_for(width, &pixels)
 }
